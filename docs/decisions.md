@@ -72,3 +72,70 @@ One entry per significant choice: what, what else I considered, why.
   - Forbidding phones on system accounts keeps them unreachable by phone, so a phone lookup can only ever return a customer account.
   - A separate customer table is more than this project needs right now. I can revisit it when authentication is added.
 - Trade-off: the rule is rigid. If a system account ever needs a phone number, I have to change the constraint in a new migration.
+
+## 012: Sender and receiver account columns live on `transfers`
+- Considered: a separate table tracking every request with its transfer id, status, sender, and receiver.
+- Chose two NOT NULL columns on `transfers`, `sender_account_id` and `receiver_account_id`, both foreign keys to `accounts`, with a CHECK (`transfers_sender_receiver_differ`) that they differ.
+- Why:
+  - A separate table repeats the transfer id and status and needs a lookup.
+  - A PENDING or FAILED transfer has no entries, so these columns are the only record of who was involved.
+  - A retry with the same idempotency key can be compared against the stored sender and receiver (decision 009).
+- Trade-off: for a COMPLETED transfer the same facts also appear in the entries, which are the source of truth (decision 005). The two must agree, and invariant 10 checks that.
+
+## 013: A `type_rules` lookup table, with `transfer_type` as its primary key
+- Considered: a CHECK per transfer type on `transfers`, and a table with a surrogate `id` plus a unique `transfer_type`.
+- Chose a table with one row per transfer type: `transfer_type` (primary key), `sender_account_type`, `receiver_account_type`, `min_amount`.
+- Why:
+  - Rules become data, so adding a type is one new row instead of another branch in a CHECK or query.
+  - `transfer_type` is already unique, short, and never changes, so a surrogate id would only add a column and a join.
+- A CHECK cannot read other tables, so it could not hold these rules anyway.
+
+## 014: Fees live in a separate `transfer_charges` table
+- Considered: putting the fee columns in `type_rules`.
+- Chose a separate table: `transfer_type` (primary key and foreign key to `type_rules`), `flat_amount`, `charge_per_thousand`, both NOT NULL with a CHECK of at least zero.
+- Why:
+  - Fees are optional. Three of the five types have none, so they simply have no row, instead of carrying zero or NULL fee columns in the rules table.
+  - Fees are what the business adjusts, and the structural rules almost never change. Keeping them apart means a fee change cannot disturb the rules.
+  - Not a normalization reason: one table keyed by `transfer_type` would also be in third normal form.
+- Every fee has the form flat part plus percentage part, so one row shape covers both kinds. Fee = `flat_amount + ROUND(amount * charge_per_thousand / 1000, 2)`, rounded HALF_UP to match `NUMERIC(19,2)`.
+- The sender pays, so the FEE debit entry always belongs to the sender. The fee is a separate pair of FEE entries inside the same transfer (decision 010).
+- This replaces my earlier idea of keeping rates as constants in the service. A table lets a rate change without a deploy. Trade-off: rates have no history, so changing one does not record what the old rate was.
+
+## 015: Five transfer types, FUNDING can be a party on a transfer
+- Considered: one CASH_IN type for both agent-to-personal and funding-to-agent.
+- Chose a separate FUND_IN, so each type maps to exactly one sender and receiver pattern. FUND_OUT lets an agent return money to FUNDING.
+
+| Transfer type | Sender | Receiver | Min amount | Fee |
+|---|---|---|---|---|
+| FUND_IN | FUNDING | AGENT | 1000 | none |
+| FUND_OUT | AGENT | FUNDING | 1000 | none |
+| CASH_IN | AGENT | PERSONAL | 200 | none |
+| CASH_OUT | PERSONAL | AGENT | 200 | 18.5 per 1000 |
+| SEND_MONEY | PERSONAL | PERSONAL | 10 | flat 5 |
+
+- FUNDING appears on `transfers` as sender or receiver, because money is issued from it and returned to it. FEE is a side effect of a transfer, not a party to it, so it only appears as FEE entries. This keeps both columns NOT NULL for every type.
+- FUND_IN and FUND_OUT were added in their own migration (V5), because a new enum value cannot be used in the transaction that adds it.
+
+## 016: Foreign key from `transfers` to `type_rules`; account types are checked by the service
+- Chose a foreign key from `transfers.transfer_type` to `type_rules` (`transfers_type_has_rule`), so a transfer cannot have a type that has no rule.
+- The foreign key proves a rule exists, but not that the sender and receiver account types fit it. A PERSONAL to AGENT transfer labelled SEND_MONEY would be accepted by the database.
+- A CHECK cannot contain a subquery, so it cannot close that gap. Options were a trigger, composite foreign keys with the account types copied onto `transfers`, or the service.
+- Chose the service to refuse a mismatch before inserting, with invariant 11 as the backstop. In production I would add a trigger too, because integrity matters most here, but it is more machinery than this project needs right now. Parked.
+- The same applies to minimum amounts: they live in `type_rules.min_amount` and the service enforces them.
+
+## 017: A transfer's amount is the principal only
+- Considered: making the amount include the fee.
+- Chose principal only. The fee is a separate FEE entry, so a transfer's PRINCIPAL entries always add up to its amount (invariant 9).
+
+## 018: PENDING and FAILED transfers have no entries
+- Considered: writing entries as soon as a transfer is created.
+- Chose to write entries only when a transfer resolves to COMPLETED. Until then the transfer row is only a description, and money has not moved.
+- This is why sender and receiver sit on `transfers` (decision 012).
+- Invariant 8 checks that no PENDING or FAILED transfer has entries.
+
+## 019: MERCHANT, PAYMENT, and WITHDRAWAL are postponed
+- Considered: building the full seven-type design in one go.
+- Chose to leave out the MERCHANT account type and the PAYMENT and WITHDRAWAL types, to keep the focus on isolation, atomicity, and concurrency instead of perfecting the schema.
+- PAYMENT already exists in the enum, and enum values are hard to remove. It stays unused. With decision 016 in place, it cannot be inserted until it has a `type_rules` row, so nothing extra is needed to block it.
+- Also postponed: exactly one FUNDING and one FEE account (partial unique indexes), and database-level append-only ledger entries.
+- Adding the merchant work later means a new enum value in its own migration, then rows in `type_rules` and `transfer_charges`. PAYMENT's fee is paid by the merchant, so the rule that the FEE debit belongs to the sender will gain an exception.

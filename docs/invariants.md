@@ -111,12 +111,51 @@ WHERE t.transfer_status IN ('FAILED', 'PENDING');
 ```sql
 SELECT t.id, t.amount,
        SUM(le.amount) FILTER (WHERE le.amount > 0) AS credits,
-       SUM(le.amount) FILTER (WHERE le.amount < 0) AS debits
+    SUM(le.amount) FILTER (WHERE le.amount < 0) AS debits
 FROM transfers t
-         JOIN ledger_entries le ON le.transfer_id = t.id
+         LEFT JOIN ledger_entries le ON le.transfer_id = t.id and le.entry_type = 'PRINCIPAL'
 WHERE t.transfer_status = 'COMPLETED'
-  AND le.entry_type = 'PRINCIPAL'
 GROUP BY t.id
 HAVING COALESCE(SUM(le.amount) FILTER (WHERE le.amount > 0), 0) <> t.amount
     OR COALESCE(SUM(le.amount) FILTER (WHERE le.amount < 0), 0) <> -t.amount;
+```
+
+## 10. A COMPLETED transfer's principal entries match its sender and receiver
+- Type: query-verified
+- Check: expect an empty result.
+- Note: the PRINCIPAL debit entry's account must equal `sender_account_id`, and the PRINCIPAL credit entry's account must equal `receiver_account_id`. A missing entry also counts as a mismatch. FEE entries are ignored.
+```sql
+ SELECT t.id, t.sender_account_id, t.receiver_account_id,
+        debit_le.account_id  AS debit_account,
+        credit_le.account_id AS credit_account
+ FROM transfers t
+          LEFT JOIN ledger_entries debit_le
+                    ON debit_le.transfer_id = t.id
+                        AND debit_le.entry_type = 'PRINCIPAL'
+                        AND debit_le.amount < 0
+          LEFT JOIN ledger_entries credit_le
+                    ON credit_le.transfer_id = t.id
+                        AND credit_le.entry_type = 'PRINCIPAL'
+                        AND credit_le.amount > 0
+ WHERE t.transfer_status = 'COMPLETED'
+   AND (debit_le.account_id IS DISTINCT FROM t.sender_account_id
+     OR credit_le.account_id IS DISTINCT FROM t.receiver_account_id);
+ ```
+
+## 11. A transfer's sender and receiver account types match the rule for its transfer type
+- Type: query-verified
+- Check: expect an empty result.
+- Note: `transfers.transfer_type` has a foreign key to `type_rules`, which proves a rule exists for the type but not that the accounts fit it. A CHECK cannot read other tables, so the service enforces this rule before inserting, and this query catches anything the service missed. A database-level trigger is parked (see decisions).
+
+```sql
+SELECT t.id,
+       t.transfer_type,
+       s.account_type AS sender_type,
+       r.account_type AS receiver_type
+FROM transfers t
+         JOIN accounts s ON s.id = t.sender_account_id
+         JOIN accounts r ON r.id = t.receiver_account_id
+         JOIN type_rules tr ON tr.transfer_type = t.transfer_type
+WHERE s.account_type <> tr.sender_account_type
+   OR r.account_type <> tr.receiver_account_type;
 ```
