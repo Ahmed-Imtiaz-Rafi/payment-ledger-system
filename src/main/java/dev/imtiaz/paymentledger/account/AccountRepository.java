@@ -4,6 +4,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 
 public interface AccountRepository extends JpaRepository<Account, Long> {
@@ -11,4 +12,6 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
 
     @Query(value = "select a.balance from Account a where a.id = :id")
     Optional<BigDecimal> getBalanceById(Long id);
+
+    List<Account> findByAccountType(AccountType accountType);
 }
