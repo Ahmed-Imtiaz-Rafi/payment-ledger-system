@@ -9,6 +9,7 @@ import dev.imtiaz.paymentledger.TestcontainersConfiguration;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.IncorrectResultSizeDataAccessException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
@@ -47,8 +48,8 @@ public class AccountRepositoryTest {
         // labeled 1 account represent balance of zero
         Account personalAccount1 = new Account(AccountType.PERSONAL, "+8801734600716");
         Account agentAccount1 = new Account(AccountType.AGENT, "+8801623624904");
-        Account fundingAccount = new Account(AccountType.FUNDING, null);
-        Account feeAccount = new Account(AccountType.FEE, null);
+        Account fundingAccount = accountRepository.getFundingAccount().orElseThrow(() -> new IllegalStateException("Funding account should exist"));
+        Account feeAccount = accountRepository.getFundingAccount().orElseThrow(() -> new IllegalStateException("Fee account should exist"));
 
         // labeled 2 account will represent some amount of balance, either positive, or negative in the case of FUNDING(in the future)
         Account personalAccount2 = new Account(AccountType.PERSONAL, "+8801726381840");
@@ -95,6 +96,18 @@ public class AccountRepositoryTest {
     void findByWrongPhoneNumberReturnsEmptyOptional() {
         String wrongPhoneNumber = "+8801734700761";
         assertThat(accountRepository.findByPhoneNumber(wrongPhoneNumber).isPresent()).isFalse();
+    }
+
+    @Test
+    void getFundingAccount_shouldReturnFundingAccount() {
+        var fundingAccount = accountRepository.getFundingAccount().orElseThrow(() -> new IllegalStateException("Funding account should exist"));
+        assertThat(fundingAccount.getBalance()).isEqualTo(new BigDecimal("-1000.00"));
+    }
+
+    @Test
+    void getFeeAccount_shouldReturnFeeAccount() {
+        var feeAccount = accountRepository.getFeeAccount().orElseThrow(() -> new IllegalStateException("Fee account should exist"));
+        assertThat(feeAccount.getBalance()).isEqualTo(new BigDecimal("0.00"));
     }
 
     // tests to test validation

@@ -1,7 +1,12 @@
 package dev.imtiaz.paymentledger.account;
 
+import dev.imtiaz.paymentledger.TestcontainersConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.context.annotation.Import;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -9,7 +14,28 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Import(TestcontainersConfiguration.class)
 public class AccountModelTest {
+    @Autowired
+    AccountRepository repository;
+
+    private Account personalAccount;
+    private Account agentAccount;
+    private Account fundingAccount;
+    private Account feeAccount;
+
+    @BeforeEach
+    void init() {
+        personalAccount = new Account(AccountType.PERSONAL, "+8801726381840");
+        agentAccount = new Account(AccountType.AGENT, "+8801720533129");
+        fundingAccount = repository.getFundingAccount().orElseThrow(() -> new IllegalStateException("A funding account should exist"));
+        feeAccount = repository.getFeeAccount().orElseThrow(() -> new IllegalStateException("A fee account should exist"));
+
+        Account.balanceTransfer(fundingAccount, agentAccount, new BigDecimal("1000.00"));
+        Account.balanceTransfer(agentAccount, personalAccount, new BigDecimal("200.00"));
+    }
 
     // --- default state ---
 
@@ -41,23 +67,23 @@ public class AccountModelTest {
     // --- constructor: type and phone number combination ---
 
     @Test
-    void fundingAccountShouldRejectPhoneNumber() {
+    void constructor_shouldNotCreateFundingAccountWithOrWithoutPhoneNumber() {
         assertThatThrownBy(() -> new Account(AccountType.FUNDING, "+8801734600716"))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("cannot have a phone number");
+                .hasMessageContaining("account cannot be created");
+        assertThatThrownBy(() -> new Account(AccountType.FUNDING, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("account cannot be created");
     }
 
     @Test
-    void feeAccountShouldRejectPhoneNumber() {
+    void constructor_shouldNotCreateFeeAccountWithOrWithoutPhoneNumber() {
         assertThatThrownBy(() -> new Account(AccountType.FEE, "+8801734600716"))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("cannot have a phone number");
-    }
-
-    @Test
-    void feeAccountShouldAllowNullPhoneNumber() {
-        Account account = new Account(AccountType.FEE, null);
-        assertThat(account.getPhoneNumber()).isNull();
+                .hasMessageContaining("account cannot be created");
+        assertThatThrownBy(() -> new Account(AccountType.FEE, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("account cannot be created");
     }
 
     @Test
@@ -123,7 +149,7 @@ public class AccountModelTest {
     void setterShouldRejectNullPhoneNumber() {
         Account account = new Account(AccountType.AGENT, "+8801734600719");
         assertThatThrownBy(() -> account.setPhoneNumber(null))
-                .isInstanceOf(NullPointerException.class)
+                .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("cannot be empty");
     }
 
@@ -145,7 +171,7 @@ public class AccountModelTest {
 
     @Test
     void setterShouldRejectPhoneNumberForFundingAccount() {
-        Account account = new Account(AccountType.FUNDING, null);
+        Account account = repository.getFundingAccount().orElseThrow(() -> new IllegalStateException("A funding account should exist"));
         assertThatThrownBy(() -> account.setPhoneNumber("+8801734600718"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("cannot be changed");
@@ -153,24 +179,8 @@ public class AccountModelTest {
 
     // --- balance transfer method tests ---
 
-    // Helper method to accommodate these tests
-    private List<Account> accountsWithBalance() {
-        Account personalAccount = new Account(AccountType.PERSONAL, "+8801726381840");
-        Account agentAccount = new Account(AccountType.AGENT, "+8801720533129");
-        Account fundingAccount = new Account(AccountType.FUNDING, null);
-
-        Account.balanceTransfer(fundingAccount, agentAccount, new BigDecimal("1000.00"));
-        Account.balanceTransfer(agentAccount, personalAccount, new BigDecimal("200.00"));
-
-        return List.of(personalAccount, agentAccount, fundingAccount);
-    }
-
     @Test
     void balanceTransferShouldTransferBalanceFromFundingAccountWithBalanceBelowOrEqualZero() {
-        var listOfAccounts = accountsWithBalance();
-        var fundingAccount = listOfAccounts.get(2);
-        var agentAccount = listOfAccounts.get(1);
-
         assertThat(fundingAccount.getBalance()).isEqualTo(new BigDecimal("-1000.00"));
         Account.balanceTransfer(fundingAccount, agentAccount, new BigDecimal("1000.00"));
         assertThat(fundingAccount.getBalance()).isEqualTo(new BigDecimal("-2000.00"));
@@ -179,10 +189,6 @@ public class AccountModelTest {
 
     @Test
     void balanceTransferShouldTransferBalanceWhenBalanceIsGreaterThanAmount() {
-        var listOfAccounts = accountsWithBalance();
-        var personalAccount = listOfAccounts.get(0);
-        var agentAccount = listOfAccounts.get(1);
-
         var amount = new BigDecimal("800.00");
 
         assertThat(agentAccount.getBalance()).isGreaterThanOrEqualTo(amount);
@@ -191,16 +197,11 @@ public class AccountModelTest {
         assertThat(personalAccount.getBalance()).isEqualTo(new BigDecimal("1000.00"));
     }
 
-
     @Test
-    void balanceTransferShouldRejectNegativeBalanceTransfer() {
-        var listOfAccounts = accountsWithBalance();
-        var personalAccount = listOfAccounts.get(0);
-        var agentAccount = listOfAccounts.get(1);
-
+    void balanceTransferShouldRejectNonPositiveBalanceTransfer() {
         var amount = new BigDecimal("-500.00");
 
-        assertThatThrownBy(() -> Account.balanceTransfer(agentAccount, personalAccount, amount)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("cannot be negative");
+        assertThatThrownBy(() -> Account.balanceTransfer(agentAccount, personalAccount, amount)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("cannot be non-positive");
 
         assertThat(personalAccount.getBalance()).isEqualTo(new BigDecimal("200.00"));
         assertThat(agentAccount.getBalance()).isEqualTo(new BigDecimal("800.00"));
@@ -208,9 +209,6 @@ public class AccountModelTest {
 
     @Test
     void balanceTransferShouldRejectBalanceTransferWithinSameAccount() {
-        var listOfAccounts = accountsWithBalance();
-        var personalAccount = listOfAccounts.get(0);
-
         var amount = new BigDecimal("100.00");
 
         assertThatThrownBy(() -> Account.balanceTransfer(personalAccount, personalAccount, amount)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not allowed within the same account");
@@ -219,11 +217,25 @@ public class AccountModelTest {
     }
 
     @Test
-    void balanceTransferShouldRejectBalanceTransferWhenAmountIsGreaterThanBalance()  {
-        var listOfAccounts = accountsWithBalance();
-        var personalAccount = listOfAccounts.get(0);
-        var agentAccount = listOfAccounts.get(1);
+    void balanceTransferShouldRejectTransferFromFundingToFee() {
+        var amount = new BigDecimal("200.00");
 
+        assertThatThrownBy(() -> Account.balanceTransfer(fundingAccount, feeAccount, amount)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Transfer cannot happen");
+
+        assertThat(fundingAccount.getBalance()).isEqualTo(new BigDecimal("-1000.00"));
+    }
+
+    @Test
+    void balanceTransferShouldRejectTransferFromFeeToAnyAccountBesidesFunding() {
+        var amount = new BigDecimal("200.00");
+
+        assertThatThrownBy(() -> Account.balanceTransfer(feeAccount, personalAccount, amount)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("only allowed to transfer balance to Funding account");
+
+        assertThat(feeAccount.getBalance()).isEqualTo(new BigDecimal("0.00"));
+    }
+
+    @Test
+    void balanceTransferShouldRejectBalanceTransferWhenAmountIsGreaterThanBalance() {
         var amount = new BigDecimal("900.00");
 
         assertThat(agentAccount.getBalance()).isLessThan(amount);

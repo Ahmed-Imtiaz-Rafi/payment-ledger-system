@@ -14,4 +14,10 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
     Optional<BigDecimal> getBalanceById(Long id);
 
     List<Account> findByAccountType(AccountType accountType);
+
+    @Query(value = "select * from accounts a where a.account_type = 'FUNDING'", nativeQuery = true)
+    Optional<Account> getFundingAccount();
+
+    @Query(value = "select * from accounts a where a.account_type = 'FEE'", nativeQuery = true)
+    Optional<Account> getFeeAccount();
 }
