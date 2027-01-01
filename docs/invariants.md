@@ -123,7 +123,7 @@ HAVING COALESCE(SUM(le.amount) FILTER (WHERE le.amount > 0), 0) <> t.amount
 ## 10. A COMPLETED transfer's principal entries match its sender and receiver
 - Type: query-verified
 - Check: expect an empty result.
-- Note: the PRINCIPAL debit entry's account must equal `sender_account_id`, and the PRINCIPAL credit entry's account must equal `receiver_account_id`. A missing entry also counts as a mismatch. FEE entries are ignored.
+- Note: the PRINCIPAL debit entry's account must equal `sender_account_id`, and the PRINCIPAL credit entry's account must equal `receiver_account_id`. A missing entry also counts as a mismatch. FEE entries are ignored. FEE_RELEASE transfers have FEE as the sender, so the PRINCIPAL debit entry must belong to the FEE account.
 ```sql
  SELECT t.id, t.sender_account_id, t.receiver_account_id,
         debit_le.account_id  AS debit_account,
@@ -146,6 +146,7 @@ HAVING COALESCE(SUM(le.amount) FILTER (WHERE le.amount > 0), 0) <> t.amount
 - Type: query-verified
 - Check: expect an empty result.
 - Note: `transfers.transfer_type` has a foreign key to `type_rules`, which proves a rule exists for the type but not that the accounts fit it. A CHECK cannot read other tables, so the service enforces this rule before inserting, and this query catches anything the service missed. A database-level trigger is parked (see decisions).
+- Note: `type_rules` now also holds FEE_RELEASE (sender FEE, receiver FUNDING), so FEE can appear as a party on `transfers`. The query itself is unchanged because it reads the rules table.
 
 ```sql
 SELECT t.id,
@@ -158,4 +159,16 @@ FROM transfers t
          JOIN type_rules tr ON tr.transfer_type = t.transfer_type
 WHERE s.account_type <> tr.sender_account_type
    OR r.account_type <> tr.receiver_account_type;
+```
+
+## 12. Exactly one FUNDING account and one FEE account exist
+- Type: query-verified (constraint-enforced too, if V10 added partial unique indexes)
+- Check: expect an empty result.
+
+```sql
+SELECT v.account_type, COUNT(a.id) AS accounts
+FROM (VALUES ('FUNDING'::account_type_enum), ('FEE'::account_type_enum)) AS v(account_type)
+         LEFT JOIN accounts a ON a.account_type = v.account_type
+GROUP BY v.account_type
+HAVING COUNT(a.id) <> 1;
 ```
