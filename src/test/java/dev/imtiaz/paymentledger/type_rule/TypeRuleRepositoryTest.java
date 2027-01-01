@@ -20,12 +20,12 @@ public class TypeRuleRepositoryTest {
     @Autowired
     TypeRuleRepository typeRuleRepository;
 
-    // following tests are based on the 5 rules inserted to the db. Adding or removing any rule should change some of these tests.
+    // following tests are based on the Six rules inserted to the db. Adding or removing any rule should change some of these tests.
 
     @Test
-    void findAll_shouldReturnFiveRules() {
+    void findAll_shouldReturnSixRules() {
         var typeRules = typeRuleRepository.findAll();
-        assertThat(typeRules).hasSize(5);
+        assertThat(typeRules).hasSize(6);
     }
 
     @Test
@@ -77,5 +77,14 @@ public class TypeRuleRepositoryTest {
     void findById_usingPAYMENT_shouldReturnEmptyOptional() {
         var paymentRuleOptional = typeRuleRepository.findById(TransferType.PAYMENT);
         assertThat(paymentRuleOptional.isPresent()).isFalse();
+    }
+
+    @Test
+    void findById_usingFEE_RELEASE_shouldReturnFeeReleaseTypeRule() {
+        var feeReleaseRuleOptional = typeRuleRepository.findById(TransferType.FEE_RELEASE).orElseThrow(() -> new IllegalStateException("FEE_RELEASE type rule should exist"));
+        assertThat(feeReleaseRuleOptional.getTransferType()).isEqualTo(TransferType.FEE_RELEASE);
+        assertThat(feeReleaseRuleOptional.getSenderAccountType()).isEqualTo(AccountType.FEE);
+        assertThat(feeReleaseRuleOptional.getReceiverAccountType()).isEqualTo(AccountType.FUNDING);
+        assertThat(feeReleaseRuleOptional.getMinAmount()).isEqualTo(new BigDecimal("1000.00"));
     }
 }

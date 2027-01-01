@@ -141,13 +141,23 @@ public class TransferModelTest {
     }
 
     @Test
+    void constructor_shouldRejectNullSenderAccount() {
+        assertThatThrownBy(() -> new Transfer(getSendMoneyTypeRule(), new BigDecimal("10.00"), TransferStatus.COMPLETED, Instant.now(), UUID.randomUUID(), null, getReceiverAccountInstance())).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("doesn't exist");
+    }
+
+    @Test
+    void constructor_shouldRejectNullReceiverAccount() {
+        assertThatThrownBy(() -> new Transfer(getSendMoneyTypeRule(), new BigDecimal("10.00"), TransferStatus.COMPLETED, Instant.now(), UUID.randomUUID(), getSenderAccountInstance(), null)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("doesn't exist");
+    }
+
+    @Test
     void constructor_shouldRejectUnsavedSenderAccount() {
-        assertThatThrownBy(() -> new Transfer(getSendMoneyTypeRule(), new BigDecimal("10.00"), TransferStatus.COMPLETED, Instant.now(), UUID.randomUUID(), new Account(AccountType.PERSONAL, "+8801734600718"), getReceiverAccountInstance())).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Sender account must be saved");
+        assertThatThrownBy(() -> new Transfer(getSendMoneyTypeRule(), new BigDecimal("10.00"), TransferStatus.COMPLETED, Instant.now(), UUID.randomUUID(), new Account(AccountType.PERSONAL, "+8801734600718"), getReceiverAccountInstance())).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("doesn't exist");
     }
 
     @Test
     void constructor_shouldRejectUnsavedReceiverAccount() {
-        assertThatThrownBy(() -> new Transfer(getSendMoneyTypeRule(), new BigDecimal("10.00"), TransferStatus.COMPLETED, Instant.now(), UUID.randomUUID(), getSenderAccountInstance(), new Account(AccountType.PERSONAL, "+8801734600718"))).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Receiver account must be saved");
+        assertThatThrownBy(() -> new Transfer(getSendMoneyTypeRule(), new BigDecimal("10.00"), TransferStatus.COMPLETED, Instant.now(), UUID.randomUUID(), getSenderAccountInstance(), new Account(AccountType.PERSONAL, "+8801734600718"))).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("doesn't exist");
     }
 
     @Test

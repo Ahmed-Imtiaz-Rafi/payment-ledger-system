@@ -39,12 +39,12 @@ public class Transfer {
             throw new IllegalArgumentException("Transfers must have idempotency key");
         }
 
-        if(senderAccount.getId() == null) {
-            throw new IllegalArgumentException("Sender account must be saved before it can transfer");
+        if(senderAccount == null || senderAccount.getId() == null) {
+            throw new IllegalArgumentException("Sender account doesn't exist");
         }
 
-        if(receiverAccount.getId() == null) {
-            throw new IllegalArgumentException("Receiver account must be saved before it can transfer");
+        if(receiverAccount == null || receiverAccount.getId() == null) {
+            throw new IllegalArgumentException("Receiver account doesn't exist");
         }
 
         this.typeRule = typeRule;
@@ -128,5 +128,18 @@ public class Transfer {
             throw new IllegalArgumentException("Transfer status did not change, so it cannot be updated");
         }
         this.transferStatus = transferStatus;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (o == null || getClass() != o.getClass()) return false;
+
+        Transfer transfer = (Transfer) o;
+        return id.equals(transfer.id);
+    }
+
+    @Override
+    public int hashCode() {
+        return id.hashCode();
     }
 }
